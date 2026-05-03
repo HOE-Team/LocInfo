@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -87,7 +88,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
     }
 
     Scaffold(
-        topBar = { LocInfoTopBar(title = "Location Info") }
+        topBar = { LocInfoTopBar(title = "地理信息聚合系统") }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             when (appState) {
@@ -109,7 +110,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
                     onRetry = { viewModel.loadLocation(context) },
                     onManualClick = { showManualDialog = true }
                 )
-                is AppState.LoadingLocation -> LoadingScreen("正在启动实时检测通道...")
+                is AppState.LoadingLocation -> LoadingScreen("正在启动实时监测通道...")
                 is AppState.Running -> RunningContent(viewModel)
             }
         }
@@ -128,7 +129,7 @@ fun HomeScreen(viewModel: MainViewModel = viewModel()) {
 
 @Composable
 fun RunningContent(viewModel: MainViewModel) {
-    val solarResult by viewModel.currentSolarResult.collectAsState()
+    val astroResult by viewModel.currentAstronomyResult.collectAsState()
     val timeStrings by viewModel.currentTimeStrings.collectAsState()
     val loc = viewModel.locationData
 
@@ -146,15 +147,17 @@ fun RunningContent(viewModel: MainViewModel) {
         // 组1：地理位置
         loc?.let {
             LocInfoCard {
-                Text("地理位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("地理位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 
                 val lonSuffix = if (it.longitude >= 0) "E" else "W"
                 val latSuffix = if (it.latitude >= 0) "N" else "S"
                 
-                LocInfoItem("经度：", "${it.lonDMS} $lonSuffix")
+                LocInfoItem("实时经度：", "${it.lonDMS} $lonSuffix")
                 Spacer(modifier = Modifier.height(8.dp))
-                LocInfoItem("纬度：", "${it.latDMS} $latSuffix")
+                LocInfoItem("实时纬度：", "${it.latDMS} $latSuffix")
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 val offset = ZoneId.systemDefault().rules.getOffset(Instant.now())
@@ -171,26 +174,71 @@ fun RunningContent(viewModel: MainViewModel) {
             }
         }
 
-        // 组2：太阳
-        solarResult?.let {
+        astroResult?.let { result ->
+            // 组2：太阳 (实时联动)
             LocInfoCard {
                 Text("太阳", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 
-                val azDesc = getAzimuthDescription(it.rawAzimuth)
-                LocInfoItem("当前太阳方位：", "$azDesc ${it.azimuth}")
+                val azDesc = getAzimuthDescription(result.solar.rawAzimuth)
+                LocInfoItem("当前太阳方位：", "$azDesc ${result.solar.azimuth}")
                 Spacer(modifier = Modifier.height(8.dp))
-                LocInfoItem("当前太阳高度角：", it.altitude.toString())
+                LocInfoItem("当前太阳高度角：", result.solar.altitude.toString())
             }
-        }
 
-        // 组3：天文数据
-        solarResult?.let {
+            // 组3：月球与月相
             LocInfoCard {
-                Text("天文数据", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text("月球与月相", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 
-                LocInfoItem("黄赤交角 (Obliquity)：", it.obliquity.toString())
+                LocInfoItem("当前月相：", result.moon.phaseName)
+                Spacer(modifier = Modifier.height(8.dp))
+                LocInfoItem("月亮照明比例：", String.format(Locale.getDefault(), "%.1f %%", result.moon.illumination))
+                Spacer(modifier = Modifier.height(8.dp))
+                LocInfoItem("月龄：", String.format(Locale.getDefault(), "%.2f 天", result.moon.phaseAge))
+            }
+
+            // 组4：昼夜与晨昏
+            LocInfoCard {
+                Text("昼夜与晨昏蒙影", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        LocInfoItem("日出时间：", result.twilight.sunrise ?: "极昼/极夜")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("民用晨始：", result.twilight.civilStart ?: "--:--")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("航海晨始：", result.twilight.nauticalStart ?: "--:--")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("天文晨始：", result.twilight.astronomicalStart ?: "--:--")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        LocInfoItem("日落时间：", result.twilight.sunset ?: "极昼/极夜")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("民用昏终：", result.twilight.civilEnd ?: "--:--")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("航海昏终：", result.twilight.nauticalEnd ?: "--:--")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LocInfoItem("天文昏终：", result.twilight.astronomicalEnd ?: "--:--")
+                    }
+                }
+            }
+
+            // 组5：食相预警
+            if (result.eclipse.hasEclipse) {
+                LocInfoCard {
+                    Text("食相预警", style = MaterialTheme.typography.titleMedium, color = Color.Red)
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    LocInfoItem(result.eclipse.type, result.eclipse.description, color = Color.Red)
+                }
+            }
+
+            // 组6：星空导向
+            LocInfoCard {
+                Text("星空导向", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                LocInfoItem("北极星仰角 (辅助指北)：", String.format(Locale.getDefault(), "%.2f °", result.polarisAltitude))
             }
         }
     }
@@ -242,10 +290,10 @@ fun LoadingScreen(text: String) {
 }
 
 fun getAzimuthDescription(az: Double): String = when {
-    az < 90 -> "北偏东"
-    az < 180 -> "南偏东"
-    az < 270 -> "南偏西"
-    else -> "北偏西"
+    az < 45 || az >= 315 -> "正北"
+    az in 45.0..135.0 -> "偏东"
+    az in 135.0..225.0 -> "正南"
+    else -> "偏西"
 }
 
 @Composable
@@ -284,7 +332,7 @@ fun ManualLocationDialog(onDismiss: () -> Unit, onSave: (Double, Double) -> Unit
             val lon = dmsToDecimal(lonDeg.toDoubleOrNull() ?: 0.0, lonMin.toDoubleOrNull() ?: 0.0, lonSec.toDoubleOrNull() ?: 0.0, lonHemi == "E")
             val lat = dmsToDecimal(latDeg.toDoubleOrNull() ?: 0.0, latMin.toDoubleOrNull() ?: 0.0, latSec.toDoubleOrNull() ?: 0.0, latHemi == "N")
             onSave(lat, lon)
-        }) { Text("保存并使用") } },
+        }) { Text("确认保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
 }

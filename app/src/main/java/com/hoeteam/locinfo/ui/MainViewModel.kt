@@ -34,8 +34,8 @@ class MainViewModel : ViewModel() {
 
     private var locationJob: Job? = null
     
-    private val _currentSolarResult = MutableStateFlow<SolarResult?>(null)
-    val currentSolarResult = _currentSolarResult.asStateFlow()
+    private val _currentAstronomyResult = MutableStateFlow<AstronomyResult?>(null)
+    val currentAstronomyResult = _currentAstronomyResult.asStateFlow()
 
     private val _currentTimeStrings = MutableStateFlow<Pair<String, String>>(Pair("", ""))
     val currentTimeStrings = _currentTimeStrings.asStateFlow()
@@ -89,7 +89,7 @@ class MainViewModel : ViewModel() {
     }
 
     /**
-     * 手动设置位置（捕获当前系统时区偏移以确保计算正确）
+     * 手动设置位置
      */
     fun setManualLocation(lat: Double, lon: Double) {
         locationJob?.cancel() 
@@ -124,13 +124,15 @@ class MainViewModel : ViewModel() {
                         utcZdt.hour, utcZdt.minute, utcZdt.second, utcZdt.nano / 1_000_000
                     )
 
-                    _currentSolarResult.value = Calc.calculate(timeData, loc)
+                    // 调用综合天文计算
+                    _currentAstronomyResult.value = Calc.calculateAstronomy(timeData, loc)
+                    
                     _currentTimeStrings.value = Pair(
                         formatDateTime(utcZdt.toLocalDateTime(), utcZdt.nano / 1_000_000),
                         formatDateTime(localZdt.toLocalDateTime(), localZdt.nano / 1_000_000)
                     )
                 }
-                delay(50)
+                delay(100) // 降低频率以减少复杂计算的负担
             }
         }
     }

@@ -29,6 +29,50 @@ data class SolarResult(
 )
 
 /**
+ * 月球计算结果
+ */
+data class MoonResult(
+    val phaseAge: Double,    // 月龄 (天)
+    val phaseName: String,   // 月相名称
+    val phaseAngle: Double,  // 相位角 (度)
+    val illumination: Double // 照明比例 (%)
+)
+
+/**
+ * 昼夜及蒙影计算结果
+ */
+data class TwilightResult(
+    val sunrise: String?,
+    val sunset: String?,
+    val civilStart: String?,
+    val civilEnd: String?,
+    val nauticalStart: String?,
+    val nauticalEnd: String?,
+    val astronomicalStart: String?,
+    val astronomicalEnd: String?
+)
+
+/**
+ * 天文事件预警
+ */
+data class EclipseResult(
+    val hasEclipse: Boolean,
+    val type: String,
+    val description: String
+)
+
+/**
+ * 综合天文计算结果包
+ */
+data class AstronomyResult(
+    val solar: SolarResult,
+    val moon: MoonResult,
+    val twilight: TwilightResult,
+    val eclipse: EclipseResult,
+    val polarisAltitude: Double
+)
+
+/**
  * 位置数据模型
  */
 data class LocationData(
@@ -39,5 +83,5 @@ data class LocationData(
     val altitude: Double,
     val accuracy: Float,
     val time: Long = System.currentTimeMillis(),
-    val timezoneOffset: Double = 0.0 // 新增：时区偏移量 x (例如 UTC+8 为 8.0)
+    val timezoneOffset: Double = 0.0
 )

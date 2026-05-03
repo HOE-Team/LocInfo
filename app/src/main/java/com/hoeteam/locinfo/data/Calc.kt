@@ -8,92 +8,120 @@ import kotlin.math.*
 object Calc {
 
     /**
-     * 核心计算逻辑：采用您提供的基于真太阳时 (TST) 和时区修正 (x) 的算法方案。
+     * 综合天文计算入口
      */
-    fun calculate(timeData: UtcTimeData, locationData: LocationData): SolarResult {
-        // N: 该日期在一年中的序数 (1月1日为1)
+    fun calculateAstronomy(timeData: UtcTimeData, locationData: LocationData): AstronomyResult {
+        val jd = getJulianDay(timeData.year, timeData.month, timeData.day, timeData.hour, timeData.minute, timeData.second, timeData.millisecond)
+        
+        val solar = calculateSolar(timeData, locationData)
+        val twilight = calculateTwilight(timeData, locationData)
+        val moon = calculateMoon(jd)
+        val eclipse = checkEclipse(moon)
+        val polaris = if (locationData.latitude >= 0) locationData.latitude else 0.0
+
+        return AstronomyResult(solar, moon, twilight, eclipse, polaris)
+    }
+
+    private fun calculateSolar(timeData: UtcTimeData, locationData: LocationData): SolarResult {
         val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         calendar.set(timeData.year, timeData.month - 1, timeData.day)
         val n = calendar.get(Calendar.DAY_OF_YEAR).toDouble()
-
-        // T: 当地时区 x 的标准时间 (十进制小时)
-        // timeData 是 UTC 时间，T = UTC_hour + timezoneOffset
         val x = locationData.timezoneOffset
-        val tUtc = timeData.hour + timeData.minute / 60.0 + (timeData.second + timeData.millisecond / 1000.0) / 3600.0
-        val tLocal = tUtc + x
-
-        // 获取高精度的黄赤交角 (Obliquity) 供结果展示
-        val jd = getJulianDay(timeData.year, timeData.month, timeData.day, timeData.hour, timeData.minute, timeData.second, timeData.millisecond)
-        val tCentury = (jd - 2451545.0) / 36525.0
-        val epsDeg = (84381.448 - 46.8150 * tCentury) / 3600.0
-
-        // 执行核心物理计算
-        return calculateByPlan(
-            phi = locationData.latitude,
-            l = locationData.longitude,
-            x = x,
-            n = n,
-            t = tLocal,
-            eps = epsDeg
-        )
-    }
-
-    /**
-     * 按照用户提供的物理方案推导高度角和方位角
-     */
-    private fun calculateByPlan(phi: Double, l: Double, x: Double, n: Double, t: Double, eps: Double): SolarResult {
-        val phiRad = Math.toRadians(phi)
-
-        // 第一步：计算太阳赤纬 delta
+        val tLocal = timeData.hour + timeData.minute / 60.0 + (timeData.second + timeData.millisecond / 1000.0) / 3600.0 + x
+        
+        val phiRad = Math.toRadians(locationData.latitude)
         val delta = 23.45 * sin(Math.toRadians(360.0 / 365.0 * (284.0 + n)))
         val deltaRad = Math.toRadians(delta)
-
-        // 第二步：计算真太阳时 TST
-        val b = 360.0 / 365.0 * (n - 81.0)
-        val bRad = Math.toRadians(b)
-        // 时差修正 Et
-        val et = 9.87 * sin(2.0 * bRad) - 7.53 * cos(bRad) - 1.5 * sin(bRad)
-        // TST = T + (4 * (L - 15 * x) + Et) / 60
-        val tst = t + (4.0 * (l - 15.0 * x) + et) / 60.0
-
-        // 第三步：计算时角 omega = 15 * (TST - 12)
+        val b = Math.toRadians(360.0 / 365.0 * (n - 81.0))
+        val et = 9.87 * sin(2.0 * b) - 7.53 * cos(b) - 1.5 * sin(b)
+        val tst = tLocal + (4.0 * (locationData.longitude - 15.0 * x) + et) / 60.0
         val omega = 15.0 * (tst - 12.0)
         val omegaRad = Math.toRadians(omega)
 
-        // 第四步：计算高度角 alpha
-        // sin alpha = sin phi * sin delta + cos phi * cos delta * cos omega
         val sinAlpha = sin(phiRad) * sin(deltaRad) + cos(phiRad) * cos(deltaRad) * cos(omegaRad)
         val alphaRad = asin(sinAlpha.coerceIn(-1.0, 1.0))
         val alphaDeg = Math.toDegrees(alphaRad)
 
-        // 第五步：计算方位角 gamma
-        // cos gamma = (sin delta - sin alpha * sin phi) / (cos alpha * cos phi)
         val cosAlpha = cos(alphaRad)
-        val cosPhi = cos(phiRad)
-        val divisor = cosAlpha * cosPhi
-        
+        val divisor = cosAlpha * cos(phiRad)
         var gammaDeg = if (abs(divisor) < 1e-7) {
-            if (phi > 0) 180.0 else 0.0
+            if (locationData.latitude > 0) 180.0 else 0.0
         } else {
             val cosGamma = (sin(deltaRad) - sin(alphaRad) * sin(phiRad)) / divisor
             val rawGamma = Math.toDegrees(acos(cosGamma.coerceIn(-1.0, 1.0)))
-            // 镜像判定：TST > 12点为下午，太阳在西
             if (tst > 12.0) 360.0 - rawGamma else rawGamma
         }
 
-        return SolarResult(
-            azimuth = toDMS(gammaDeg),
-            altitude = toDMS(alphaDeg),
-            obliquity = toDMS(eps),
-            rawAzimuth = gammaDeg,
-            rawAltitude = alphaDeg
-        )
+        return SolarResult(toDMS(gammaDeg), toDMS(alphaDeg), toDMS(23.45), gammaDeg, alphaDeg)
     }
 
-    /**
-     * 计算儒略日用于基础参数推导
-     */
-    private fun getJulianDay(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, ms: Int): Double {
+    private fun calculateTwilight(timeData: UtcTimeData, loc: LocationData): TwilightResult {
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        calendar.set(timeData.year, timeData.month - 1, timeData.day)
+        val n = calendar.get(Calendar.DAY_OF_YEAR).toDouble()
+        val delta = 23.45 * sin(Math.toRadians(360.0 / 365.0 * (284.0 + n)))
+        val deltaRad = Math.toRadians(delta)
+        val phiRad = Math.toRadians(loc.latitude)
+        val b = Math.toRadians(360.0 / 365.0 * (n - 81.0))
+        val et = 9.87 * sin(2.0 * b) - 7.53 * cos(b) - 1.5 * sin(b)
+        val lonCorr = (4.0 * (loc.longitude - 15.0 * loc.timezoneOffset) + et) / 60.0
+
+        fun getTime(h: Double): Pair<String?, String?> {
+            val hRad = Math.toRadians(h)
+            val cosH = (sin(hRad) - sin(phiRad) * sin(deltaRad)) / (cos(phiRad) * cos(deltaRad))
+            if (cosH > 1) return "极夜" to "极夜"
+            if (cosH < -1) return "极昼" to "极昼"
+            val hHours = Math.toDegrees(acos(cosH)) / 15.0
+            fun format(tst: Double): String {
+                val localTime = (tst - lonCorr + 24.0) % 24.0
+                val hour = floor(localTime).toInt()
+                val min = floor((localTime - hour) * 60.0).toInt()
+                return String.format("%02d:%02d", hour, min)
+            }
+            return format(12.0 - hHours) to format(12.0 + hHours)
+        }
+
+        val sun = getTime(-0.8333)
+        val civil = getTime(-6.0)
+        val nautical = getTime(-12.0)
+        val astro = getTime(-18.0)
+
+        return TwilightResult(sun.first, sun.second, civil.first, civil.second, 
+                              nautical.first, nautical.second, astro.first, astro.second)
+    }
+
+    private fun calculateMoon(jd: Double): MoonResult {
+        val cycle = 29.53058867
+        var age = (jd - 2451550.1) % cycle
+        if (age < 0) age += cycle
+        val phaseAngle = (age / cycle) * 360.0
+        val name = when (phaseAngle) {
+            in 0.0..11.25, in 348.75..360.0 -> "新月 (New Moon)"
+            in 11.25..78.75 -> "娥眉月 (Waxing Crescent)"
+            in 78.75..101.25 -> "上弦月 (First Quarter)"
+            in 101.25..168.75 -> "盈凸月 (Waxing Gibbous)"
+            in 168.75..191.25 -> "满月 (Full Moon)"
+            in 191.25..258.75 -> "亏凸月 (Waning Gibbous)"
+            in 258.75..281.25 -> "下弦月 (Last Quarter)"
+            else -> "残月 (Waning Crescent)"
+        }
+        val illumination = (1 - cos(Math.toRadians(phaseAngle))) / 2.0 * 100.0
+        return MoonResult(age, name, phaseAngle, illumination)
+    }
+
+    private fun checkEclipse(moon: MoonResult): EclipseResult {
+        val f = (moon.phaseAge / 27.21222) * 360.0
+        val beta = 5.14 * sin(Math.toRadians(f))
+        return when {
+            (moon.phaseAngle < 15.0 || moon.phaseAngle > 345.0) && abs(beta) < 1.5 -> 
+                EclipseResult(true, "日食预警", "月球接近黄道交点，可能观测到日食现象")
+            abs(moon.phaseAngle - 180.0) < 15.0 && abs(beta) < 1.0 -> 
+                EclipseResult(true, "月食预警", "地影覆盖月球交点，可能观测到月食现象")
+            else -> EclipseResult(false, "无", "当前无食相几何条件")
+        }
+    }
+
+    fun getJulianDay(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, ms: Int): Double {
         var y = year
         var m = month
         if (m <= 2) { y -= 1; m += 12 }
