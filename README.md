@@ -1,4 +1,7 @@
-# LocInfo
+# LocInfo（Public Archive）
+
+> [!IMPORTANT]
+> ### 因代码仓库已闲置非常长时间且有未能解决的时区计算问题，将对其执行 Public Archive 操作，恢复开发时间待定
 
 ## 项目简介
 
